@@ -1,0 +1,34 @@
+
+# Virtual environment -- getting new in Container
+venv/
+env/
+
+# Python cache files
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+
+# test files -- not in Production Image needed
+test_rabbitmq.py
+tests/
+
+# Enviroment file - Secrets should not be in Image
+.env
+
+# IDE specific files
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Git
+.git/
+.gitignore
+
+

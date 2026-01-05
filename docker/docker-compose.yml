@@ -1,0 +1,76 @@
+version: '3.8'
+# Version check
+
+# definition Docker-Container. every container is a service
+services:
+  postgres:
+    # Using official Postgres image from Docker Hub
+    image: postgres:15-alpine
+    # Alpine version is lightweight linux distribution
+    container_name: ops-platform-postgres
+    # container name says by 'docker ps' what container is running
+    # setting environment variables for Postgres configuration
+    environment:
+      POSTGRES_DB: operations_platform
+      POSTGRES_USER: ops_user
+      POSTGRES_PASSWORD: ops_password_dev
+    # ports mapping host:container
+    ports:
+      - "5432:5432"
+    volumes:
+      # persisting data in named volume
+      - postgres_data:/var/lib/postgresql/data
+    # restart means if container stops it will be restarted automatically
+    restart: unless-stopped
+
+  # RabbitMQ service for asynchronous messaging between Java and Python components
+  rabbitmq:
+    #RabbitMQ Management-Plugin get Web-UI for managing and Debugging
+    image: rabbitmq:3.12-management-alpine
+    container_name: ops-platform-rabbitmq
+
+    environment:
+      RABBITMQ_DEFAULT_USER: ops_user
+      RABBITMQ_DEFAULT_PASS: ops_password_dev
+    ports:
+      - "5672:5672"       # RabbitMQ main port
+      - "15672:15672"     # RabbitMQ management UI port
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    restart: unless-stopped
+    healthcheck:
+      test: rabbitmq-diagnostics -q ping
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  python-worker:
+    build:
+      context: ../Python_worker
+      dockerfile: Dockerfile
+    container_name: ops-platform-python-worker
+    environment:
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      RABBITMQ_USER: ops_user
+      RABBITMQ_PASSWORD: ops_password_dev
+      QUEUE_ANALYSIS_JOBS: analysis_jobs
+      QUEUE_ANALYSIS_RESULTS: analysis_results
+      # PostgreSQL Configuration (NEU)
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: operations_platform
+      POSTGRES_USER: ops_user
+      POSTGRES_PASSWORD: ops_password_dev
+      LOG_LEVEL: INFO
+      WORKER_NAME: python-worker-docker
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+    # named volume for persisting Postgres data
+  rabbitmq_data:
+    # named volume for persisting RabbitMQ data
