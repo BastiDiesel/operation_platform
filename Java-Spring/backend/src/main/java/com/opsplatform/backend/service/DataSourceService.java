@@ -2,71 +2,111 @@ package com.opsplatform.backend.service;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.stream.Collectors;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.opsplatform.backend.dto.datasource.CreateDataSourceRequest;
+import com.opsplatform.backend.dto.datasource.DataSourceResponse;
+import com.opsplatform.backend.dto.datasource.UpdateDataSourceRequest;
 import com.opsplatform.backend.entity.DataSource;
+import com.opsplatform.backend.mapper.DataSourceMapper;
 import com.opsplatform.backend.repository.DataSourceRepository;
 
+/**
+ * Service class for managing DataSource entities.
+ * Provides with DTOs outside and use internal repository for data access.
+ */
 @Service
 @Transactional
 public class DataSourceService {
 
     private final DataSourceRepository dataSourceRepository;
+    private final DataSourceMapper dataSourceMapper;
 
     // Constructor-based dependency injection; Automatically provided by Spring
-    public DataSourceService(DataSourceRepository dataSourceRepository) {
+    public DataSourceService(DataSourceRepository dataSourceRepository, DataSourceMapper dataSourceMapper) {
         this.dataSourceRepository = dataSourceRepository;
+        this.dataSourceMapper = dataSourceMapper;
     }
 
     /**
-     * Erstellt eine neue DataSource und speichert sie in der Datenbank.
+     * Create a new DataSource from CreateRequest DTO.
      * 
-     * @param dataSource Die zu erstellende DataSource
-     * @return Die gespeicherte DataSource mit generierter ID
+     * @param request: Data for the new DataSource
+     * @return Response: DTO with details of the created DataSource included generated ID
      */
-    public DataSource createDataSource(DataSource dataSource) {
-        // Place for Validation or business logic if needed
-        // Check if exists, etc.
+    public DataSourceResponse createDataSource(CreateDataSourceRequest request) {
+        // DTO to Entity
+        DataSource entity = dataSourceMapper.toEntity(request);
 
-        return dataSourceRepository.save(dataSource);
+        // Save Entity
+        DataSource saved =  dataSourceRepository.save(entity);
+
+        // Entity to Response DTO
+        return dataSourceMapper.toResponse(saved);
     }
 
-    // Search dataSource by id
-    public Optional<DataSource> getDataSourceById(Long id) {
-        return dataSourceRepository.findById(id);
+    /** returns all DataSources as Reponse DTOs
+     * @return List of all DataSources
+    */
+    public List<DataSourceResponse> getAllDataSources() {
+        List<DataSource> entities = dataSourceRepository.findAll();
+
+        // Map entities to Response DTOs
+        return entities.stream().map(dataSourceMapper::toResponse).collect(Collectors.toList());
     }
 
-    // Get dataSource by name
-    public Optional<DataSource> getDataSourceByName(String name) {
-        return dataSourceRepository.findByName(name);
+    /** Get dataSource by ID
+     * 
+     * @param id ID of the DataSource
+     * @return Optional containing the DataSource if found, otherwise empty
+     */
+    public Optional<DataSourceResponse> getDataSourceById(Long id) {
+        return dataSourceRepository.findById(id).map(dataSourceMapper::toResponse);
     }
 
-    // Get dateSource by type
-    public List<DataSource> getDataSourcesByType(String type) {
-        return dataSourceRepository.findByType(type);
+    /** Get dataSource by name
+     * 
+     * @param name Name of the DataSource
+     * @return Optional containing with Response DTO if found, otherwise empty
+     */
+    public Optional<DataSourceResponse> getDataSourceByName(String name) {
+        return dataSourceRepository.findByName(name).map(dataSourceMapper::toResponse);
     }
 
-    public List<DataSource> getAllDataSources() {
-        return dataSourceRepository.findAll();
+    /** Get dataSources by type
+     * 
+     * @param type Type of the DataSources
+     * @return List of DataSources as DTOs
+     */
+    public List<DataSourceResponse> getDataSourcesByType(String type) {
+        List<DataSource> entities = dataSourceRepository.findByType(type);
+
+        return entities.stream().map(dataSourceMapper::toResponse).collect(Collectors.toList());
     }
+
+    
 
     /**
-     * Aktualisiert eine existierende DataSource.
+     * Updated an existing DataSource.
      * 
-     * @param id Die ID der zu aktualisierenden DataSource
-     * @param updatedDataSource Die neuen Daten
+     * @param id The ID of the DataSource to update
+     * @param request The updated DataSource data
      * @return Optional mit der aktualisierten DataSource wenn erfolgreich
      */
-    public Optional<DataSource> updateDataSource(Long id, DataSource updatedDataSource) {
-        return dataSourceRepository.findById(id).map(existingDataSource -> {
-            existingDataSource.setName(updatedDataSource.getName());
-            existingDataSource.setType(updatedDataSource.getType());
-            existingDataSource.setStatus(updatedDataSource.getStatus());;
-            // Update other fields as necessary
+    public Optional<DataSourceResponse> updateDataSource(Long id, UpdateDataSourceRequest request) {
+        return dataSourceRepository.findById(id)
+            .map(existingEntity -> {
+                // UpdateRequest to existing Entity
+                dataSourceMapper.updateEntity(request, existingEntity);
 
-            return dataSourceRepository.save(existingDataSource);
+                // Updated Entity save (PreUpdate sets updatedAt)
+                DataSource updated = dataSourceRepository.save(existingEntity);
+
+                // To Response DTO mapping
+                return dataSourceMapper.toResponse(updated);
         });
     }
 

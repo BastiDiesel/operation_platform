@@ -7,8 +7,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
-
-import com.opsplatform.backend.entity.Action;
+import com.opsplatform.backend.dto.action.ActionResponse;
+import com.opsplatform.backend.dto.action.CreateActionRequest;
 import com.opsplatform.backend.entity.enums.ActionStatus;
 import com.opsplatform.backend.service.ActionService;
 
@@ -35,9 +35,9 @@ public class ActionController {
 
     // Endpoint to propose a new Action with status "PROPOSED"
     @PostMapping
-    public ResponseEntity<Action> createAction(@Valid @RequestBody Action action) {
+    public ResponseEntity<ActionResponse> createAction(@Valid @RequestBody CreateActionRequest request) {
         try {
-            Action created = actionService.proposeAction(action);
+            ActionResponse created = actionService.createAction(request);
             return ResponseEntity.status(HttpStatus.CREATED).body(created);
         } catch (IllegalArgumentException e) {
             log.error("Validation failed when creating action: {}", e.getMessage(), e);
@@ -48,9 +48,9 @@ public class ActionController {
 
     // Endpoint to get all Actions, optionally filtered by status
     @GetMapping
-    public ResponseEntity<List<Action>> getAllActions(
+    public ResponseEntity<List<ActionResponse>> getAllActions(
         @RequestParam(required = false) ActionStatus status) {
-        List<Action> actions;
+        List<ActionResponse> actions;
         if (status != null) {
             actions = actionService.getActionsByStatus(status);
         } else {
@@ -62,7 +62,7 @@ public class ActionController {
 
     // Endpoint to get a specific Action by ID
     @GetMapping("/{id}")
-    public ResponseEntity<Action> getActionById(@PathVariable Long id) {
+    public ResponseEntity<ActionResponse> getActionById(@PathVariable Long id) {
         return actionService.getActionById(id)
             .map(ResponseEntity::ok)
             .orElse(ResponseEntity.notFound().build());
@@ -71,15 +71,15 @@ public class ActionController {
     // Endüoint to pending with status "Proposed", sort by priority
     // Main endpoint for action approval dashboard
     @GetMapping("/pending")
-    public ResponseEntity<List<Action>> getPendingActions() {
-        List<Action> actions = actionService.getPendingActions();
+    public ResponseEntity<List<ActionResponse>> getPendingActions() {
+        List<ActionResponse> actions = actionService.getPendingActions();
         return ResponseEntity.ok(actions);
     }
 
     // Return all actions for a specific DataSource
     @GetMapping("datasource/{dataSourceId}")
-    public ResponseEntity<List<Action>> getActionsForDataSource(@PathVariable Long dataSourceId) {
-        List<Action> actions = actionService.getActionsForDataSource(dataSourceId);
+    public ResponseEntity<List<ActionResponse>> getActionsForDataSource(@PathVariable Long dataSourceId) {
+        List<ActionResponse> actions = actionService.getActionsForDataSource(dataSourceId);
         return ResponseEntity.ok(actions);
     }
 
@@ -92,7 +92,7 @@ public class ActionController {
 
     // approve a proposed action. In optional request-body the approver-id can be provided
     @PutMapping("/{id}/approve")
-    public ResponseEntity<Action> approveAction(
+    public ResponseEntity<ActionResponse> approveAction(
         @PathVariable Long id,
         @RequestBody(required = false) Map<String, Object> requestBody) {
             try {
@@ -104,6 +104,8 @@ public class ActionController {
                     .map(ResponseEntity::ok)
                     .orElse(ResponseEntity.notFound().build());
             } catch (IllegalStateException e) {
+                // status conflict
+                log.warn("Approval conflict for action {}: {}", id, e.getMessage());
                 return ResponseEntity.status(HttpStatus.CONFLICT).build();
             }
 
@@ -111,7 +113,7 @@ public class ActionController {
 
     // reject a proposed action. In optional request-body the reject-reason and rejector-id can be provided
     @PutMapping("/{id}/reject")
-    public ResponseEntity<Action> rejectAction(
+    public ResponseEntity<ActionResponse> rejectAction(
         @PathVariable Long id,
         @RequestBody(required = false) Map<String, Object> requestBody) {
             try {
@@ -130,26 +132,30 @@ public class ActionController {
                     .map(ResponseEntity::ok)
                     .orElse(ResponseEntity.notFound().build());
             } catch (IllegalStateException e) {
+                // status conflct: Action is not in "PROPOSED" status and cannot be rejected
+                log.warn("Rejection conflict for action {}: {}", id, e.getMessage());
                 return ResponseEntity.status(HttpStatus.CONFLICT).build();
             }
 
     }
 
-    // Execute an approved action
+    // Execute an approved action: status change from approved to executing.
     @PutMapping("/{id}/execute")
-    public ResponseEntity<Action> executeAction(@PathVariable Long id) {
+    public ResponseEntity<ActionResponse> executeAction(@PathVariable Long id) {
         try {
             return actionService.executeAction(id)
                 .map(ResponseEntity::ok)
                 .orElse(ResponseEntity.notFound().build());
         } catch (IllegalStateException e) {
+            // status conflict: Action is not in "APPROVED" status and cannot be executed
+            log.warn("Execution conflict for action {}: {}", id, e.getMessage());
             return ResponseEntity.status(HttpStatus.CONFLICT).build();
         }
     }
 
     // marks an running action as executed/completed, with optional execution results
     @PutMapping("/{id}/complete")
-    public ResponseEntity<Action> completeAction(
+    public ResponseEntity<ActionResponse> completeAction(
             @PathVariable Long id,
             @RequestBody Map<String, Object> executionAction) {
         try {
@@ -157,6 +163,8 @@ public class ActionController {
                 .map(ResponseEntity::ok)
                 .orElse(ResponseEntity.notFound().build());
         } catch (IllegalStateException e) {
+            // status conflict: Action is not in "EXECUTING" status and cannot be marked as completed
+            log.warn("Completion conflict for action {}: {}", id, e.getMessage());
             return ResponseEntity.status(HttpStatus.CONFLICT).build();
             
         } 
@@ -165,7 +173,7 @@ public class ActionController {
 
     // marks an running action as failed, with failure reason
     @PutMapping("/{id}/fail")
-    public ResponseEntity<Action> failAction(
+    public ResponseEntity<ActionResponse> failAction(
             @PathVariable Long id,
             @RequestBody Map<String, Object> requestBody) {
         try {
@@ -174,6 +182,8 @@ public class ActionController {
                 .map(ResponseEntity::ok)
                 .orElse(ResponseEntity.notFound().build());
         } catch (IllegalStateException e) {
+            // status conflict: Action is not in "EXECUTING" status and cannot be marked as failed
+            log.warn("Failure conflict for action {}: {}", id, e.getMessage());
             return ResponseEntity.status(HttpStatus.CONFLICT).build();
         }
     }

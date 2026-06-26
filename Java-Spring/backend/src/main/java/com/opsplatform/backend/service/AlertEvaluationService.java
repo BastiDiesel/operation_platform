@@ -1,8 +1,9 @@
 package com.opsplatform.backend.service;
 
-import com.opsplatform.backend.entity.Action;
-import com.opsplatform.backend.entity.Alert;
-import com.opsplatform.backend.entity.MachineData;
+import com.opsplatform.backend.dto.action.ActionResponse;
+import com.opsplatform.backend.dto.action.CreateActionRequest;
+import com.opsplatform.backend.dto.alert.AlertResponse;
+import com.opsplatform.backend.dto.machinedata.MachineDataResponse;
 import com.opsplatform.backend.entity.enums.ActionCategory;
 import com.opsplatform.backend.entity.enums.ActionPriority;
 import org.slf4j.Logger;
@@ -40,7 +41,7 @@ public class AlertEvaluationService {
     public void evaluateAllAlerts() {
         log.debug("Starting alert evaluation cycle");
         
-        List<Alert> activeAlerts = alertService.getActiveAlerts();
+        List<AlertResponse> activeAlerts = alertService.getAllActiveAlerts();
         log.debug("Found {} active alerts to evaluate", activeAlerts.size());
 
         if (activeAlerts.isEmpty()) {
@@ -50,7 +51,7 @@ public class AlertEvaluationService {
 
         int alertsTriggered = 0;
 
-        for (Alert alert : activeAlerts) {
+        for (AlertResponse alert : activeAlerts) {
             try {
                 boolean wasTriggered = evaluateSingleAlert(alert);
                 if (wasTriggered) {
@@ -65,7 +66,7 @@ public class AlertEvaluationService {
     }
 
     // Evaluate a single alert against latest machine data  updateLastEvaluated
-    private boolean evaluateSingleAlert(Alert alert) {
+    private boolean evaluateSingleAlert(AlertResponse alert) {
         log.debug("Evaluating alert ID {} for DataSource {}",
                   alert.getId(), alert.getDataSourceId());
 
@@ -73,7 +74,7 @@ public class AlertEvaluationService {
         alertService.updateLastEvaluated(alert.getId());
 
         // Fetch recent machine data for the alert's data source
-        List<MachineData> recentData = machineDataService.getLatestMachineData(
+        List<MachineDataResponse> recentData = machineDataService.getLatestMachineData(
         alert.getDataSourceId(), 
         5  // > get last 5 entries
         );
@@ -85,7 +86,7 @@ public class AlertEvaluationService {
         }
 
         // Filter machine data for the specific metric name
-        List<MachineData> matchingMetricData = recentData.stream()
+        List<MachineDataResponse> matchingMetricData = recentData.stream()
             .filter(data -> alert.getMetricName().equals(data.getMetricName()))
             .toList();
 
@@ -97,7 +98,7 @@ public class AlertEvaluationService {
         }
 
         // Find the relevant metric in the latest machine data
-        MachineData latestDate = matchingMetricData.get(0);
+        MachineDataResponse latestDate = matchingMetricData.get(0);
         Double currentValue = latestDate.getMetricValue();
 
         if (currentValue == null) {
@@ -154,24 +155,24 @@ public class AlertEvaluationService {
         }
     }
 
-    private void createActionFromAlert(Alert alert, MachineData triggeringData, Double currentValue) {
-        Action action = new Action();
+    private void createActionFromAlert(AlertResponse alert, MachineDataResponse triggeringData, Double currentValue) {
+        CreateActionRequest request = new CreateActionRequest();
 
         // Category is hard-coded as TECHNICAL for alert-triggered actions. Later configurable.
-        action.setActionCategory(ActionCategory.TECHNICAL);
-        action.setActionType(alert.getActionType());
+        request.setActionCategory(ActionCategory.TECHNICAL);
+        request.setActionType(alert.getActionType());
 
         // Generate description from template or default format
         String description = generateActionDescription(alert, triggeringData, currentValue);
-        action.setDescription(description);
+        request.setDescription(description);
 
         // Priority, based on how much the threshold was violated
         ActionPriority priority = calculatePriority(currentValue, alert.getThresholdValue());
-        action.setPriority(priority);
+        request.setPriority(priority);
 
         // Link action to alert and data source
-        action.setTriggeredByAlertId(alert.getId());
-        action.setRelatedDataSourceId(alert.getDataSourceId());
+        request.setTriggeredByAlertId(alert.getId());
+        request.setRelatedDataSourceId(alert.getDataSourceId());
 
         // save context-information in parameters map
         Map<String, Object> parameters = new HashMap<>();
@@ -180,17 +181,17 @@ public class AlertEvaluationService {
         parameters.put("thresholdValue", alert.getThresholdValue());
         parameters.put("comparisonOperator", alert.getComparisonOperator());
         parameters.put("triggeringDataId", triggeringData.getId());
-        action.setParameters(parameters);
+        request.setParameters(parameters);
 
         // set proposed reason with context
-        action.setProposedReason("Automatisch erstellt durch Alert-Regel: " +
+        request.setProposedReason("Automatisch erstellt durch Alert-Regel: " +
                                 alert.getMetricName() + " " +
                                 alert.getComparisonOperator() + " " +
                                 alert.getThresholdValue());
 
         
         try {
-            Action created = actionService.proposeAction(action);
+            ActionResponse created = actionService.createAction(request);
             log.info("Created action {} from alert {}", created.getId(), alert.getId());
         } catch (Exception e) {
             log.error("Failed to create action from alert {}: {}", alert.getId(), e.getMessage(), e);
@@ -201,7 +202,7 @@ public class AlertEvaluationService {
 
     
     // Generate action description based on alert template or default format
-    private String generateActionDescription(Alert alert, MachineData data, Double currentValue) {
+    private String generateActionDescription(AlertResponse alert, MachineDataResponse data, Double currentValue) {
         String template = alert.getActionDescriptionTemplate();
 
 
